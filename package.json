@@ -2,7 +2,6 @@
   "name": "qodercn-acp-mcp",
   "version": "0.1.0",
   "description": "Local asynchronous MCP server for Qoder CN CLI over ACP",
-  "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
   "bin": {
@@ -42,5 +41,13 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^24.19.5",
     "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KenminKure/qodercn-acp-mcp.git"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   }
 }
