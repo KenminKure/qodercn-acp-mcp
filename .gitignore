@@ -1,0 +1,8 @@
+/node_modules/
+/dist/
+/.tmp/
+*.tgz
+*.sqlite*
+.DS_Store
+
+/文档
