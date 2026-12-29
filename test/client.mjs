@@ -4,8 +4,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
-export async function connect(root, state, extra = {}, command = process.execPath, args = [resolve('dist/index.js')]) {
-  const client = new Client({ name: 'qodercn-test-client', version: '1.0.0' })
+export async function connect(root, state, extra = {}, {
+  command = process.execPath, args = [resolve('dist/index.js')], versionNegotiation,
+} = {}) {
+  const client = new Client({ name: 'qodercn-test-client', version: '1.0.0' }, { versionNegotiation })
   const transport = new StdioClientTransport({
     command, args, cwd: root, stderr: 'pipe',
     env: { QODERCN_MCP_ROOT: root, QODERCN_MCP_STATE_DIR: state, ...extra },

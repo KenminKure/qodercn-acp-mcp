@@ -4,6 +4,16 @@
 
 服务通过 [Qoder CN 官方 ACP 入口](https://docs.qoder.cn/cli/acp) 启动 `qodercn --acp`，只接受 ACP v1 且标识为 `qoder-cli-cn` 的对端。Qoder CLI CN 需自行安装。
 
+## 让 AI 客户端上手
+
+从 0.1.1 起，服务在 MCP 的 `initialize` 或 `server/discover` 响应中提供英文 `instructions`，说明如何派发、追踪、审批、取消和续聊。客户端决定是否将它传给模型。只读取 `tools/list` 的客户端也能看到各工具和参数的说明。使用这些工具无需额外安装 Skill。
+
+连接后，可先让 AI 执行一次不发送模型提示的检查。
+
+> 调用 `qodercn_list_models`，使用当前工作区的绝对路径作为 `directory`，列出模型和当前型号的推理档位。到此停止，不派发任务。
+
+如果客户端仍显示旧说明，先核对实际启动的可执行文件和版本，再重新连接 MCP 服务。
+
 ## 本地启动
 
 需要 Node.js 24 或更新版本、npm 和已登录的 Qoder CLI CN。先在项目目录构建。

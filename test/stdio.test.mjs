@@ -14,8 +14,10 @@ async function setup(t, extra = {}) {
   const traceFile = join(dir, 'trace')
   mkdirSync(root)
   const connections = []
-  const open = async (env = {}) => {
-    const conn = await connect(root, state, { QODERCN_MCP_BIN: resolve('test/fake-acp.mjs'), TRACE: traceFile, ...extra, ...env })
+  const open = async (env = {}, options) => {
+    const conn = await connect(root, state, {
+      QODERCN_MCP_BIN: resolve('test/fake-acp.mjs'), TRACE: traceFile, ...extra, ...env,
+    }, options)
     connections.push(conn)
     return conn
   }
@@ -298,6 +300,43 @@ test('approval can be answered after client exit without creating a new job', as
   assert.equal((await next.call('wait', { jobId: job.jobId })).text, 'Ano')
 })
 
+test('server guidance is identical on initialize and server/discover, without client configuration', async t => {
+  const c = await setup(t)
+  const modern = await c.open({ QODERCN_MCP_MAX_ACCESS: 'read' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } })
+  assert.equal(modern.client.getProtocolEra(), 'modern')
+  const instructions = modern.client.getInstructions()
+  assert.ok(instructions?.trim(), 'missing server instructions')
+  assert.equal((await modern.client.discover()).instructions, instructions)
+  assert.equal(c.client.getInstructions(), instructions)
+  const { tools } = await modern.client.listTools()
+  for (const { name } of tools) assert.ok(instructions.includes(name), name)
+  for (const field of ['requestId', 'jobId', 'sessionId', 'timedOut', 'input_required', 'unknown']) {
+    assert.ok(instructions.includes(field), field)
+  }
+  const metadata = JSON.stringify({ instructions, tools })
+  for (const local of [process.cwd(), c.root, c.state, process.env.HOME]) {
+    if (local && local.length > 1) assert.ok(!metadata.includes(local), 'leaked local configuration')
+  }
+  assert.deepEqual(c.trace(), [], 'reading instructions must not launch the agent')
+})
+
+test('tool descriptions and input hints also work when a host omits server instructions', async t => {
+  const c = await setup(t)
+  const { tools } = await c.client.listTools()
+  for (const { name, description, inputSchema } of tools) {
+    assert.ok(description?.trim(), name)
+    for (const [key, prop] of Object.entries(inputSchema.properties)) {
+      assert.ok(prop.description?.trim(), name + '.' + key)
+    }
+  }
+  const descriptions = Object.fromEntries(tools.map(tool => [tool.name, tool.description]))
+  assert.match(descriptions.qodercn_fire, /jobId/)
+  assert.match(descriptions.qodercn_wait, /timedOut/)
+  assert.match(descriptions.qodercn_check, /nextOffset/)
+  assert.match(descriptions.qodercn_permission, /pending/)
+  assert.match(descriptions.qodercn_reply, /sessionId/)
+})
+
 test('version 2025-11-25 stdio handshake, tools and stdout framing', async t => {
   const { spawn } = await import('node:child_process')
   const { createInterface } = await import('node:readline')
@@ -310,7 +349,10 @@ test('version 2025-11-25 stdio handshake, tools and stdout framing', async t => 
   const rpc = (method, params = {}, id) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params, id }) + '\n')
   const receive = async () => JSON.parse((await lines.next()).value)
   rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: { name: 'test', version: '1' }, capabilities: {} }, 1)
-  assert.equal((await receive()).result.protocolVersion, '2025-11-25')
+  const init = (await receive()).result
+  assert.equal(init.protocolVersion, '2025-11-25')
+  assert.ok(init.instructions?.trim())
+  assert.equal(init.instructions, c.client.getInstructions())
   rpc('notifications/initialized')
   rpc('tools/list', {}, 2)
   assert.equal((await receive()).result.tools.length, 8)

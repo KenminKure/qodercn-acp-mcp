@@ -15,6 +15,7 @@ try {
   const manifest = JSON.parse(readFileSync('package.json'))
   const lock = JSON.parse(readFileSync('package-lock.json'))
   assert.equal(manifest.license, 'GPL-3.0-only')
+  assert.equal(lock.packages[''].version, manifest.version)
   assert.equal(lock.packages[''].license, manifest.license)
   const expected = [...manifest.files, 'package.json'].sort()
   const [preview] = JSON.parse(npm(['pack', '--dry-run', '--json', '--silent']))
@@ -48,8 +49,10 @@ try {
   const bin = join(dest, 'node_modules', '.bin', manifest.name)
   const c = await connect(root, join(dest, 'state'), {
     QODERCN_MCP_BIN: resolve('test/fake-acp.mjs'), TRACE: join(dest, 'trace'),
-  }, bin, [])
+  }, { command: bin, args: [] })
   try {
+    assert.equal(c.client.getServerVersion().version, manifest.version)
+    assert.match(c.client.getInstructions(), /qodercn_fire/)
     assert.equal((await c.client.listTools()).tools.length, 8)
     const { jobId } = await c.call('fire', { directory: root, prompt: 'installed' })
     const result = await c.call('wait', { jobId, timeoutSeconds: 10 })

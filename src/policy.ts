@@ -3,6 +3,7 @@ import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk'
+import manifest from '../package.json' with { type: 'json' }
 
 export class Problem extends Error {
   constructor(readonly code: string, message: string) {
@@ -22,7 +23,7 @@ export interface Profile extends Options {
   access: Access
 }
 
-export const info = { name: 'qodercn-acp-mcp', version: '0.1.0' }
+export const info = { name: manifest.name, version: manifest.version }
 export const settings = {
   root: process.env.QODERCN_MCP_ROOT ?? process.cwd(),
   state: process.env.QODERCN_MCP_STATE_DIR ?? join(homedir(), '.local', 'state', info.name),

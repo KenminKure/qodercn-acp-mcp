@@ -77,31 +77,43 @@ async function handle(fn: () => Record<string, unknown> | Promise<Record<string,
   }
 }
 
+// Discovery metadata is shared across hosts. Keep local settings and job data out of it.
+const instructions = `Delegate asynchronous tasks to Qoder CN CLI over ACP. Use only the workspace, model and access authorized for this task.
+1. Call qodercn_list_models with an absolute directory. Pass model to check its reasoning effort IDs. Stop if the requested model or effort is unavailable.
+2. Use qodercn_fire for a new session. Choose a unique requestId before each turn. Default access=none disables tools. An accepted job is still starting. Save jobId immediately. The sessionId can arrive later.
+3. Follow that jobId with qodercn_check or qodercn_wait. A wait with timedOut=true or a disconnected MCP client does not cancel work. Recover lost IDs with qodercn_jobs in the same root.
+4. On input_required, review each pending operation and path. Use qodercn_permission only within the user's authorization, then observe the same job. Use qodercn_cancel only to stop execution and check the final status.
+5. Read status from structuredContent or the JSON text even when the MCP call succeeds. On unknown, verify the process and workspace. Never automatically replay uncertain work through MCP or the CLI. Failed or cancelled turns can leave edits. On completed, verify the answer and changes. Use detailed=true for text and follow nextOffset for more.
+6. Use qodercn_reply with sessionId and a new requestId for the next turn on an idle session. Track its new jobId separately.`
+
 const identifier = z.string().min(1).max(160).regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/+@-]*$/)
 const options = {
-  directory: z.string().min(1).describe('Absolute workspace directory inside QODERCN_MCP_ROOT.'),
-  model: identifier.optional().describe('Qoder CN model name from qodercn_list_models.'),
-  reasoningEffort: identifier.optional().describe('Reasoning effort ID from the selected model.'),
-  contextWindow: z.int().positive().optional().describe('Requested CLI context size in tokens. May not be reported back.'),
+  directory: z.string().min(1).describe('Existing absolute workspace directory on the MCP host, within its configured root.'),
+  model: identifier.optional().describe('Exact name or ID from qodercn_list_models. Omit to use the CLI default.'),
+  reasoningEffort: identifier.optional().describe('Use a reasoningEfforts[].id returned for this model by qodercn_list_models.'),
+  contextWindow: z.int().positive().optional().describe('Requested context size in tokens. A sent value alone does not confirm the effective window.'),
 }
 const submission = {
   prompt: z.string().min(1).max(512_000).refine(v => v.trim() && !v.trimStart().startsWith('/'),
-    'Provide plain text, without leading slash commands.'),
-  requestId: identifier.optional().describe('Stable unique submission key. Reuse only with identical input to recover a lost receipt.'),
+    'Provide plain text, without leading slash commands.')
+    .describe('Plain text task, scope and constraints for this turn. No leading slash commands.'),
+  requestId: identifier.optional().describe('Unique key per turn within this root. Reuse only with identical inputs while the job is retained. Omission starts a new job.'),
 }
-const byId = { jobId: z.uuid() }
+const byId = {
+  jobId: z.uuid().describe('Exact turn ID from qodercn_fire, qodercn_reply or qodercn_jobs.'),
+}
 const detail = {
-  detailed: z.boolean().optional().describe('Include response text and configuration evidence.'),
-  offset: z.int().nonnegative().optional(),
-  limit: z.int().min(1).max(65_536).optional(),
+  detailed: z.boolean().optional().describe('Include text, editedPaths, requested settings and runtime evidence. Text may be partial while running.'),
+  offset: z.int().nonnegative().optional().describe('With detailed=true, use the previous nextOffset to retrieve the next text page. Starts at 0.'),
+  limit: z.int().min(1).max(65_536).optional().describe('Maximum UTF-16 code units per text page. Defaults to 16384.'),
 }
 const read = { readOnlyHint: true, openWorldHint: false }
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
 
 serveStdio(() => {
-  const server = new McpServer(info, { capabilities: { tools: {} }, logger: {} })
+  const server = new McpServer(info, { capabilities: { tools: {} }, instructions, logger: {} })
   server.registerTool('qodercn_list_models', {
-    description: 'Probe a new Qoder CN ACP session without a prompt. Lists model names and selected model effort IDs. Requires login.',
+    description: 'Discover Qoder CN models and reasoningEfforts for the selected model before dispatch. Opens an empty session without a prompt. Requires CLI login.',
     inputSchema: z.strictObject(options), annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   }, (args, ctx) => handle(async () => {
     const session = new Session(validateProfile({ ...args, access: 'none' }, store.root))
@@ -110,30 +122,39 @@ serveStdio(() => {
   }))
 
   server.registerTool('qodercn_fire', {
-    description: 'Start an independent Qoder CN turn and return jobId immediately. Use a stable requestId. Default access none disables tools. Only request read or edit when authorized.',
-    inputSchema: z.strictObject({ ...options, ...submission, access: z.enum(accessLevels).default('none') }), annotations: write,
+    description: 'Start a new Qoder CN session with a stable requestId. Save the immediate jobId and use qodercn_wait or qodercn_check. The sessionId may arrive later.',
+    inputSchema: z.strictObject({
+      ...options, ...submission,
+      access: z.enum(accessLevels).default('none').describe('Use the least authorized access. none disables tools, read allows file search and reading, edit adds file writes. No shell.'),
+    }), annotations: write,
   }, ({ prompt, requestId, ...profile }) => handle(() => launch({ prompt, requestId, profile })))
 
   server.registerTool('qodercn_reply', {
-    description: 'Start one follow-up turn on an idle local session. Inherits workspace, model settings and access. Returns a new jobId.',
-    inputSchema: z.strictObject({ sessionId: z.string().min(1).max(512), ...submission }), annotations: write,
+    description: 'Continue an idle session by sessionId. Inherits directory, model settings and access. Use a new requestId and track the new jobId. On SESSION_BUSY check the active turn.',
+    inputSchema: z.strictObject({
+      sessionId: z.string().min(1).max(512).describe('Session ID returned by a prior job in the same root and state directory.'),
+      ...submission,
+    }), annotations: write,
   }, args => handle(() => launch(args)))
 
   server.registerTool('qodercn_check', {
-    description: 'Inspect one job. Set detailed=true for response text, configuration evidence and nextOffset. Never resubmit unknown jobs automatically.',
+    description: 'Get a job summary immediately. Set detailed=true for text and nextOffset. Inspect progress.truncated and progress.denied. Never automatically retry unknown jobs.',
     inputSchema: z.strictObject({ ...byId, ...detail }), annotations: read,
   }, ({ jobId, detailed, offset, limit }) => handle(() => view(store.get(jobId), detailed ?? false, offset, limit)))
 
   server.registerTool('qodercn_wait', {
-    description: 'Observe until terminal, pending approval or timeout. Timeout and MCP cancellation only stop observation. Includes result text by default on terminal states.',
-    inputSchema: z.strictObject({ ...byId, ...detail, timeoutSeconds: z.number().min(0).max(86_400).default(30) }), annotations: read,
+    description: 'Wait for a result. On input_required use qodercn_permission. If timedOut=true, keep observing the same jobId. Final results include text by default.',
+    inputSchema: z.strictObject({
+      ...byId, ...detail,
+      timeoutSeconds: z.number().min(0).max(86_400).default(30).describe('Observation budget in seconds. Use 0 to poll. Cancelling the wait only stops observation.'),
+    }), annotations: read,
   }, (args, ctx) => handle(async () => {
     const { job, timedOut } = await observe(args.jobId, args.timeoutSeconds, ctx.mcpReq.signal)
     return { ...view(job, args.detailed ?? finished(job.status), args.offset, args.limit), timedOut }
   }))
 
   server.registerTool('qodercn_cancel', {
-    description: 'Explicitly cancel one job, then briefly wait for the original ACP stop reason. Unknown requires workspace review. Changes are not rolled back.',
+    description: 'Request an explicit stop for one job. If still cancelling, check again. On unknown, verify the process and workspace. Cancellation does not roll back edits.',
     inputSchema: z.strictObject(byId), annotations: { ...write, idempotentHint: true },
   }, ({ jobId }, ctx) => handle(async () => {
     store.cancel(jobId)
@@ -142,14 +163,20 @@ serveStdio(() => {
   }))
 
   server.registerTool('qodercn_permission', {
-    description: 'Answer a pending ACP permission once. Allow only exact paths and operations authorized by the user. Reject ambiguous requests.',
-    inputSchema: z.strictObject({ ...byId, permissionId: z.uuid(), decision: z.enum(['allow_once', 'reject_once']) }),
+    description: 'Resolve one pending permission on input_required. Check the requested operation and paths against user authorization, then resume observing the same job.',
+    inputSchema: z.strictObject({
+      ...byId,
+      permissionId: z.uuid().describe('Use pending[].permissionId from this job before its expiresAt timestamp.'),
+      decision: z.enum(['allow_once', 'reject_once']).describe('Use allow_once only for the exact authorized action. Reject ambiguous or out-of-scope requests.'),
+    }),
     annotations: write,
   }, args => handle(() => summary(store.decide(args.jobId, args.permissionId, args.decision))))
 
   server.registerTool('qodercn_jobs', {
-    description: 'List recent local jobs in this root to recover lost job IDs, newest first. Results are retained for 24 hours after termination.',
-    inputSchema: z.strictObject({ limit: z.int().min(1).max(100).default(20) }), annotations: read,
+    description: 'Recover jobId and sessionId from recent jobs in this root, newest first. Results and requestId keys expire 24 hours after termination. Missing jobs may have run.',
+    inputSchema: z.strictObject({
+      limit: z.int().min(1).max(100).default(20).describe('Maximum number of recent job summaries to return.'),
+    }), annotations: read,
   }, ({ limit }) => handle(() => ({ jobs: store.list(limit).map(summary) })))
   return server
 })
