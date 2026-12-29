@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'

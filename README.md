@@ -2,7 +2,7 @@
 
 面向 Qoder CN 的本地异步 MCP 服务。主控用 `qodercn_fire` 提交一轮任务，收到 `jobId` 后即可继续工作。用 `qodercn_check` 或 `qodercn_wait` 查询进度，必要时处理权限、取消任务或在同一会话续聊。
 
-服务通过 [Qoder CN 官方 ACP 入口](https://docs.qoder.cn/cli/acp) 启动 `qodercn --acp`，只接受 ACP v1 且标识为 `qoder-cli-cn` 的对端。项目保留 `private: true`，供本地构建、测试和安装。
+服务通过 [Qoder CN 官方 ACP 入口](https://docs.qoder.cn/cli/acp) 启动 `qodercn --acp`，只接受 ACP v1 且标识为 `qoder-cli-cn` 的对端。Qoder CLI CN 需自行安装。
 
 ## 本地启动
 
@@ -167,3 +167,11 @@ npm run test:pack
 自动化测试通过模拟 ACP 子进程和真实 MCP stdio 通道运行，不调用付费模型。打包测试执行 `npm pack --dry-run`、生成本地 tarball、核对白名单、临时安装并从实际 bin 发起模拟作业。安装依赖可能需要联网。已在 macOS 上验证，其他平台的进程回收、命令入口和路径行为需另验。
 
 参考 [中国版工具参数](https://docs.qoder.cn/cli/tools)、[模型与推理强度](https://docs.qoder.cn/cli/models)、[ACP 会话建立](https://agentclientprotocol.com/protocol/v1/session-setup) 和 [ACP 提示及取消](https://agentclientprotocol.com/protocol/v1/prompt-turn)。
+
+## 许可证与改进分享
+
+本项目采用 [GNU 通用公共许可证第 3 版](./LICENSE)，仅适用第 3 版（`GPL-3.0-only`）。本软件不提供任何担保，详见许可证全文。第三方依赖和 Qoder CLI CN 各自适用其原有许可条款。
+
+npm 包随附与 `dist/` 对应的 TypeScript 源码（`src/`）、`tsconfig.json`、`package.json` 和 `LICENSE`。如需从发布包重新构建，请将包解压到独立目录，在含有 `package.json` 的目录中运行 `npm install --include=dev` 和 `npm run build`。
+
+欢迎公开分享你的改进。你可以直接 [Fork 原仓库](https://github.com/KenminKure/qodercn-acp-mcp/fork)，也可以在独立仓库的 README 中注明基于 [`qodercn-acp-mcp`](https://github.com/KenminKure/qodercn-acp-mcp) 并简述变化，方便其他人搜索和复用。这些分享方式均为自愿，是否向上游提交 PR 由你决定。

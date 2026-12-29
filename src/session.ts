@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { spawn } from 'node:child_process'
 import { isAbsolute } from 'node:path'
 import { Readable, Writable } from 'node:stream'
